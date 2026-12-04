@@ -82,6 +82,19 @@ def _count(rows, cfg, week, peildatum, recon):
              "reconstructie": recon} for (g, b, o), n in sorted(c.items())]
 
 
+def weekly_runs(con, run_date, n=WEEKS):
+    """Laatste meting per ISO-week (bij dagelijkse runs telt de stand op de laatste dag)."""
+    last = {}
+    for (rd,) in con.execute("SELECT run_date FROM runs WHERE run_date<=? ORDER BY run_date", (run_date,)):
+        last[iso_week(rd)] = rd
+    return sorted(last.values())[-n:]
+
+
+def _dump(rows, path):
+    with open(path, "w") as f:
+        f.write("[\n" + ",\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n]\n")
+
+
 def export(con, cfg, run_date, out_dir):
     week_ago = (dt.date.fromisoformat(run_date) - dt.timedelta(days=7)).isoformat()
     vac = []
@@ -99,8 +112,7 @@ def export(con, cfg, run_date, out_dir):
         })
     vac.sort(key=lambda r: (r["branche"], r["bedrijf"], r["functie"]))
 
-    runs = [r[0] for r in con.execute(
-        "SELECT run_date FROM runs WHERE run_date<=? ORDER BY run_date DESC LIMIT ?", (run_date, WEEKS))]
+    runs = weekly_runs(con, run_date)
     weeks = []
     measured = {iso_week(rd) for rd in runs}
     first = con.execute("SELECT MIN(run_date) FROM runs").fetchone()[0]
@@ -117,16 +129,12 @@ def export(con, cfg, run_date, out_dir):
         weeks += _count(report._active(con, rd), cfg, iso_week(rd), rd, False)
     weeks = [w for w in weeks if w["week"] in sorted({x["week"] for x in weeks})[-WEEKS:]]
 
-    def dump(rows, name):
-        with open(out_dir / name, "w") as f:
-            f.write("[\n" + ",\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n]\n")
-
-    dump(vac, "dashboard_vacatures.json")
-    dump(weeks, "dashboard_weken.json")
+    _dump(vac, out_dir / "dashboard_vacatures.json")
+    _dump(weeks, out_dir / "dashboard_weken.json")
     return vac, weeks
 
 
-def standalone(vac, weeks, run_date, out_dir):
+def standalone(vac, weeks, run_date, out_dir, opdr=(), opdr_weeks=()):
     """Losstaand HTML-weekrapport (geen account of internet nodig)."""
     from pathlib import Path
     tpl = (Path(__file__).parent / "template.html").read_text()
@@ -134,7 +142,68 @@ def standalone(vac, weeks, run_date, out_dir):
     week = iso_week(run_date)
     html = (tpl.replace("/*VACATURES*/[]", js(vac))
                .replace("/*WEKEN*/[]", js(weeks))
+               .replace("/*OPDRACHTEN*/[]", js(list(opdr)))
+               .replace("/*OPDRACHTEN_WEKEN*/[]", js(list(opdr_weeks)))
                .replace("__WEEK__", f"week {int(week.split('-W')[1])} {week[:4]}"))
     out = out_dir / f"vacatureradar_{week}.html"
     out.write_text(html)
     return out
+
+
+# ---------- Brokers (inhuuropdrachten) ----------
+
+def _broker_keep(v, cfg):
+    regions = (cfg.get("brokers") or {}).get("regions") or []
+    return _keep(v, cfg) and (not regions or v["region"] in regions)
+
+
+def export_brokers(ocon, cfg, run_date, out_dir):
+    week_ago = (dt.date.fromisoformat(run_date) - dt.timedelta(days=7)).isoformat()
+    cur = []
+    for v in report._active(ocon, run_date):
+        if not _broker_keep(v, cfg):
+            continue
+        cur.append({
+            "id": v["id"], "bron": v["source"].capitalize(), "week": iso_week(run_date), "peildatum": run_date,
+            "functie": v["title"], "groep": function_group(v["title"], cfg),
+            "opdrachtgever": v["company"], "sector": report.sector(v, cfg),
+            "plaats": v["city"], "provincie": v["region"],
+            "geplaatst": v["date_posted"], "nieuw": v["date_posted"] >= week_ago,
+            "deadline": v["valid_through"], "tarief_max": v["salary_max"], "url": v["url"],
+        })
+    cur.sort(key=lambda r: (r["provincie"], r["opdrachtgever"], r["functie"]))
+    weeks = []
+    for rd in weekly_runs(ocon, run_date):
+        c = Counter((function_group(v["title"], cfg), v["region"], v["company"])
+                    for v in report._active(ocon, rd) if _broker_keep(v, cfg))
+        weeks += [{"week": iso_week(rd), "peildatum": rd, "groep": g, "provincie": p, "opdrachtgever": o,
+                   "opdrachten": n} for (g, p, o), n in sorted(c.items())]
+    _dump(cur, out_dir / "dashboard_opdrachten.json")
+    _dump(weeks, out_dir / "dashboard_opdrachten_weken.json")
+    return cur, weeks
+
+
+def add_brokers_sheet(xlsx_path, cur, cfg):
+    """Tabblad 'Brokers' in de Excel: interessante opdrachten in Limburg en Brabant."""
+    from openpyxl import load_workbook
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+    std = [g["name"] for g in cfg.get("function_groups") or [] if g.get("default")]
+    rows = [r for r in cur if r["groep"] in std]
+    wb = load_workbook(xlsx_path)
+    if "Brokers" in wb.sheetnames:
+        del wb["Brokers"]
+    ws = wb.create_sheet("Brokers")
+    ws.append(["Bron", "Opdracht", "Groep", "Opdrachtgever", "Plaats", "Provincie", "Max. uurtarief",
+               "Geplaatst", "Deadline", "Link"])
+    for r in sorted(rows, key=lambda r: (r["provincie"], r["opdrachtgever"], r["functie"])):
+        ws.append([r["bron"], r["functie"], r["groep"], r["opdrachtgever"], r["plaats"], r["provincie"],
+                   r["tarief_max"], r["geplaatst"], r["deadline"], r["url"]])
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+    for i, col in enumerate(ws.columns, 1):
+        ws.column_dimensions[get_column_letter(i)].width = min(max(10, max(len(str(c.value or "")) for c in col) + 2), 60)
+    wb.save(xlsx_path)
+    return len(rows)

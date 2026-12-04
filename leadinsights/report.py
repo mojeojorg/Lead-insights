@@ -58,7 +58,11 @@ def _active(con, run_date):
 
 
 def build(con, cfg, run_date, out_path):
-    prev = con.execute("SELECT MAX(run_date) FROM runs WHERE run_date<?", (run_date,)).fetchone()[0]
+    # Vergelijk met de laatste meting van de vorige ISO-week (niet met gisteren)
+    import datetime as _dt
+    y, w, _ = _dt.date.fromisoformat(run_date).isocalendar()
+    week_start = _dt.date.fromisocalendar(y, w, 1).isoformat()
+    prev = con.execute("SELECT MAX(run_date) FROM runs WHERE run_date<?", (week_start,)).fetchone()[0]
     now = [v for v in _active(con, run_date) if is_relevant(v, cfg)]
     before = [v for v in _active(con, prev) if is_relevant(v, cfg)] if prev else []
     prev_ids = {v["id"] for v in before}

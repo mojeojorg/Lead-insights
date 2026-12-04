@@ -91,7 +91,7 @@
       <button class="link" id="allef">Alle functies aan</button>
       <button class="link" id="alleb">Alle branches aan</button>
     </div>
-    <p class="hint">Afdrukken of opslaan als PDF: Ctrl/Cmd + P, liggend A4. De filterbalk wordt niet afgedrukt.</p>
+    <p class="hint">Afdrukken of opslaan als PDF: Ctrl/Cmd + P, liggend A4. De filterbalk wordt niet afgedrukt. De functiefilter geldt ook voor het blad Brokers.</p>
   </div>
 
   <section class="sheet" id="blad1">
@@ -127,11 +127,34 @@
     <div class="cards" id="kaarten"></div>
     <table class="list"><thead><tr><th>Functie</th><th>Groep</th><th>Organisatie</th><th>Branche</th><th>Plaats</th><th>Geplaatst</th><th>Geldig tot</th></tr></thead><tbody id="rijen"></tbody></table>
   </section>
+
+  <section class="sheet grow" id="blad3">
+    <div class="head">
+      <div><h2>Brokers · inhuuropdrachten</h2><p class="sub">Freep · Limburg en Noord-Brabant · <span id="ftekst-b"></span></p></div>
+      <div class="meta"><span class="week" id="weeknr3"></span>peildatum <span id="peildatum3"></span></div>
+    </div>
+    <div class="row-a">
+      <div class="block">
+        <p class="h">Open opdrachten · selectie</p>
+        <p class="total" id="b-totaal"></p>
+        <p class="delta" id="b-delta"></p>
+        <p style="margin:0">bij <b id="b-orgs"></b> opdrachtgevers, waarvan <b id="b-nieuw"></b> opdrachten nieuw geplaatst in de laatste 7 dagen</p>
+      </div>
+      <div class="block"><p class="h">Per functiegroep</p>
+        <table class="nums"><thead><tr><th>Functiegroep</th><th>Deze week</th><th>Vorige week</th></tr></thead><tbody id="b-groep"></tbody></table></div>
+      <div class="block"><p class="h">Per provincie</p>
+        <table class="nums"><thead><tr><th>Provincie</th><th>Deze week</th><th>Vorige week</th></tr></thead><tbody id="b-prov"></tbody></table></div>
+    </div>
+    <table class="list"><thead><tr><th>Opdracht</th><th>Groep</th><th>Opdrachtgever</th><th>Plaats</th><th>Provincie</th><th>Max. tarief</th><th>Geplaatst</th><th>Deadline</th></tr></thead><tbody id="b-rijen"></tbody></table>
+    <p class="note">Bron: Freep (interim- en inhuuropdrachten, vooral overheid). Gemeten sinds week 49 van 2026. De functiefilter bovenaan geldt ook voor dit blad; de branchefilter niet. Freelance.nl staat automatisch uitlezen niet toe en is daarom niet opgenomen.</p>
+  </section>
 </div>
 
 <script>
 const VACATURES = /*VACATURES*/[];
 const WEKEN = /*WEKEN*/[];
+const OPDR = /*OPDRACHTEN*/[];
+const OPDR_W = /*OPDRACHTEN_WEKEN*/[];
 
 const GROEPEN = ['Project', 'Programma', 'Agile', 'PMO', 'Informatie & analyse', 'IT-specialist', 'Management', 'Advies & beleid', 'Overig'];
 const GROEPEN_STD = ['Project', 'Programma', 'Agile', 'PMO'];
@@ -280,6 +303,51 @@ function details() {
   }));
 }
 
+function brokers() {
+  const ws = [...new Set(OPDR_W.map((r) => r.week))].sort();
+  const oc = ws[ws.length - 1] || null, op = ws.length > 1 ? ws[ws.length - 2] : null;
+  const m = (r) => state.groepen.includes(r.groep);
+  const sel = OPDR_W.filter(m);
+  const tot = (w, f) => sel.filter((r) => r.week === w && (!f || f(r))).reduce((a, r) => a + r.opdrachten, 0);
+  const pd = (OPDR_W.find((r) => r.week === oc) || {}).peildatum || '';
+  document.getElementById('weeknr3').textContent = oc ? `Week ${Number(oc.split('-W')[1])}` : '';
+  document.getElementById('peildatum3').textContent = dateNl(pd);
+  const g = state.groepen;
+  const isStd = g.length === GROEPEN_STD.length && GROEPEN_STD.every((x) => g.includes(x));
+  document.getElementById('ftekst-b').textContent = g.length === GROEPEN.length ? 'alle functies' : isStd ? 'interessante functies (Project, Programma, Agile, PMO)' : (g.length ? g.map((x) => label(x, 'groep')).join(', ') : 'geen functies');
+  if (!oc) {
+    document.getElementById('b-totaal').textContent = '—';
+    document.getElementById('b-delta').textContent = 'Nog geen meting';
+    return;
+  }
+  const n = tot(oc), p = op ? tot(op) : null;
+  document.getElementById('b-totaal').textContent = fmt(n);
+  const d = document.getElementById('b-delta');
+  if (p === null) d.textContent = 'Eerste meting, nog geen vergelijking met vorige week';
+  else d.replaceChildren(el('span', n > p ? 'up' : n < p ? 'down' : 'flat', fmtD(n - p)), document.createTextNode(` t.o.v. vorige week (${fmt(p)})`));
+  document.getElementById('b-orgs').textContent = fmt(new Set(sel.filter((r) => r.week === oc).map((r) => r.opdrachtgever)).size);
+  const cur = OPDR.filter(m);
+  document.getElementById('b-nieuw').textContent = fmt(cur.filter((r) => r.nieuw).length);
+  const table = (id, dim) => {
+    const keys = [...new Set(sel.filter((r) => r.week === oc || r.week === op).map((r) => r[dim]))];
+    const rows = keys.map((k) => ({ k, n: tot(oc, (r) => r[dim] === k), p: op ? tot(op, (r) => r[dim] === k) : null })).sort((a, b) => b.n - a.n || a.k.localeCompare(b.k, 'nl'));
+    const tb = document.getElementById(id);
+    if (!rows.length) { const tr = el('tr'); const td = el('td', 'empty', 'Geen opdrachten in deze selectie.'); td.colSpan = 3; tr.appendChild(td); tb.replaceChildren(tr); return; }
+    tb.replaceChildren(...rows.map((r) => { const tr = el('tr'); tr.append(el('td', '', dim === 'groep' ? label(r.k, 'groep') : r.k), el('td', '', fmt(r.n)), el('td', '', r.p === null ? '' : fmt(r.p))); return tr; }));
+  };
+  table('b-groep', 'groep'); table('b-prov', 'provincie');
+  const tb = document.getElementById('b-rijen');
+  if (!cur.length) { const tr = el('tr'); const td = el('td', 'empty', 'Geen opdrachten in deze selectie.'); td.colSpan = 8; tr.appendChild(td); tb.replaceChildren(tr); return; }
+  tb.replaceChildren(...[...cur].sort((a, b) => a.provincie.localeCompare(b.provincie, 'nl') || a.opdrachtgever.localeCompare(b.opdrachtgever, 'nl')).map((v) => {
+    const tr = el('tr'); const td = el('td'); const u = safeUrl(v.url);
+    td.appendChild(u ? Object.assign(el('a', '', v.functie), { href: u, target: '_blank', rel: 'noopener' }) : document.createTextNode(v.functie));
+    if (v.nieuw) td.appendChild(el('span', 'new', ' nieuw'));
+    tr.append(td, el('td', '', label(v.groep, 'groep')), el('td', '', v.opdrachtgever), el('td', '', v.plaats), el('td', '', v.provincie),
+      el('td', '', v.tarief_max ? `€ ${fmt(v.tarief_max)}/u` : ''), el('td', '', dateNl(v.geplaatst)), el('td', '', dateNl(v.deadline)));
+    return tr;
+  }));
+}
+
 function render() {
   document.querySelectorAll('.chip').forEach((b) => b.setAttribute('aria-pressed', String(state[b.dataset.key].includes(b.dataset.value))));
   const g = state.groepen, b = state.branches;
@@ -305,6 +373,7 @@ function render() {
   const sg = trendSeries('groep', 0); chart('c-groep', sg, 'groep'); legend('l-groep', sg, 'groep');
   const sb = trendSeries('branche', 6); chart('c-branche', sb, 'branche'); legend('l-branche', sb, 'branche');
   details();
+  brokers();
 }
 
 chips('f-groepen', 'groepen', GROEPEN);
