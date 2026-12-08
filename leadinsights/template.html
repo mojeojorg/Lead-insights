@@ -155,6 +155,7 @@ const VACATURES = /*VACATURES*/[];
 const WEKEN = /*WEKEN*/[];
 const OPDR = /*OPDRACHTEN*/[];
 const OPDR_W = /*OPDRACHTEN_WEKEN*/[];
+const PROVINCIES = /*PROVINCIES*/[];
 
 const GROEPEN = ['Project', 'Programma', 'Agile', 'PMO', 'Informatie & analyse', 'IT-specialist', 'Management', 'Advies & beleid', 'Overig'];
 const GROEPEN_STD = ['Project', 'Programma', 'Agile', 'PMO'];
@@ -329,7 +330,7 @@ function brokers() {
   const cur = OPDR.filter(m);
   document.getElementById('b-nieuw').textContent = fmt(cur.filter((r) => r.nieuw).length);
   const table = (id, dim) => {
-    const keys = [...new Set(sel.filter((r) => r.week === oc || r.week === op).map((r) => r[dim]))];
+    const keys = [...new Set([...(dim === 'provincie' ? PROVINCIES : []), ...sel.filter((r) => r.week === oc || r.week === op).map((r) => r[dim])])];
     const rows = keys.map((k) => ({ k, n: tot(oc, (r) => r[dim] === k), p: op ? tot(op, (r) => r[dim] === k) : null })).sort((a, b) => b.n - a.n || a.k.localeCompare(b.k, 'nl'));
     const tb = document.getElementById(id);
     if (!rows.length) { const tr = el('tr'); const td = el('td', 'empty', 'Geen opdrachten in deze selectie.'); td.colSpan = 3; tr.appendChild(td); tb.replaceChildren(tr); return; }

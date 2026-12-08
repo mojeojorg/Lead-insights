@@ -68,7 +68,8 @@ def main():
     opdr, opdr_weeks = export.export_brokers(ocon, cfg, args.date, ROOT / "reports")
     nb = export.add_brokers_sheet(out, opdr, cfg)
     print(f"Brokers: {len(opdr)} opdrachten in Limburg/Brabant, waarvan {nb} interessant (tabblad Brokers)")
-    html = export.standalone(vac, weeks, args.date, ROOT / "reports", opdr, opdr_weeks)
+    html = export.standalone(vac, weeks, args.date, ROOT / "reports", opdr, opdr_weeks,
+                             (cfg.get("brokers") or {}).get("regions") or [])
     print(f"\nRapport: {out}\nDashboard-data: reports/dashboard_vacatures.json ({len(vac)}), "
           f"reports/dashboard_weken.json ({len(weeks)} regels)\nWeekrapport (HTML): {html}")
 

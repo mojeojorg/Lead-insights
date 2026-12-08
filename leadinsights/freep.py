@@ -25,12 +25,25 @@ def list_active():
     return {f"{SOURCE}:{slug}": url for url, slug in LOC_RE.findall(r.text)}
 
 
+def _get(url, tries=3):
+    """Pagina ophalen met herhaalpogingen (Freep geeft soms tijdelijk een fout)."""
+    import time
+    for i in range(tries):
+        try:
+            r = br.session.get(url, timeout=30)
+            if r.status_code == 200:
+                return r
+            if r.status_code == 404:
+                return None
+        except Exception:
+            pass
+        time.sleep(2 * (i + 1))
+    return None
+
+
 def fetch_opdracht(oid, url):
-    try:
-        r = br.session.get(url, timeout=30)
-    except Exception:
-        return None
-    if r.status_code != 200:
+    r = _get(url)
+    if r is None:
         return None
     for block in br.LDJSON_RE.findall(r.text):
         try:

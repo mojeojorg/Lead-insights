@@ -78,3 +78,18 @@ exclude_companies:
 # Brokers (inhuuropdrachten). Alleen deze provincies; functiegroepen als bij de vacatures.
 brokers:
   regions: [Limburg, Noord-Brabant]
+  # Gemeenten per provincie: bij opdrachtgever "Gemeente X" bepaalt dit de provincie
+  # (de plaats die de broker opgeeft klopt niet altijd). Bergen (L) ontbreekt bewust: naam ook in Noord-Holland.
+  gemeenten:
+    Limburg: [Beek, Beekdaelen, Beesel, Brunssum, Echt-Susteren, Eijsden-Margraten, Gennep, Gulpen-Wittem,
+              Heerlen, Horst aan de Maas, Kerkrade, Landgraaf, Leudal, Maasgouw, Maastricht, Meerssen,
+              Mook en Middelaar, Nederweert, Peel en Maas, Roerdalen, Roermond, Simpelveld, Sittard-Geleen,
+              Stein, Vaals, Valkenburg aan de Geul, Venlo, Venray, Voerendaal, Weert]
+    Noord-Brabant: [Alphen-Chaam, Altena, Asten, Baarle-Nassau, Bergeijk, Bergen op Zoom, Bernheze, Best, Bladel,
+                    Boekel, Boxtel, Breda, Cranendonck, Deurne, Dongen, Drimmelen, Eersel, Eindhoven, Etten-Leur,
+                    Geertruidenberg, Geldrop-Mierlo, Gemert-Bakel, Gilze en Rijen, Goirle, Halderberge,
+                    Heeze-Leende, Helmond, "'s-Hertogenbosch", Den Bosch, Heusden, Hilvarenbeek, Laarbeek,
+                    Land van Cuijk, Loon op Zand, Maashorst, Meierijstad, Moerdijk, Nuenen, "Nuenen c.a.",
+                    Oirschot, Oisterwijk, Oosterhout, Oss, Reusel-De Mierden, Roosendaal, Rucphen,
+                    Sint-Michielsgestel, Someren, Son en Breugel, Steenbergen, Tilburg, Valkenswaard,
+                    Veldhoven, Vught, Waalre, Waalwijk, Woensdrecht, Zundert]

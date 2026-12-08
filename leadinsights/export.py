@@ -7,6 +7,7 @@
 
 import datetime as dt
 import json
+import re
 from collections import Counter
 
 from . import report
@@ -134,7 +135,7 @@ def export(con, cfg, run_date, out_dir):
     return vac, weeks
 
 
-def standalone(vac, weeks, run_date, out_dir, opdr=(), opdr_weeks=()):
+def standalone(vac, weeks, run_date, out_dir, opdr=(), opdr_weeks=(), provincies=()):
     """Losstaand HTML-weekrapport (geen account of internet nodig)."""
     from pathlib import Path
     tpl = (Path(__file__).parent / "template.html").read_text()
@@ -144,6 +145,7 @@ def standalone(vac, weeks, run_date, out_dir, opdr=(), opdr_weeks=()):
                .replace("/*WEKEN*/[]", js(weeks))
                .replace("/*OPDRACHTEN*/[]", js(list(opdr)))
                .replace("/*OPDRACHTEN_WEKEN*/[]", js(list(opdr_weeks)))
+               .replace("/*PROVINCIES*/[]", js(list(provincies)))
                .replace("__WEEK__", f"week {int(week.split('-W')[1])} {week[:4]}"))
     out = out_dir / f"vacatureradar_{week}.html"
     out.write_text(html)
@@ -152,9 +154,25 @@ def standalone(vac, weeks, run_date, out_dir, opdr=(), opdr_weeks=()):
 
 # ---------- Brokers (inhuuropdrachten) ----------
 
+def _norm(s):
+    return re.sub(r"[^a-z0-9']+", " ", (s or "").lower()).strip()
+
+
+def broker_region(v, cfg):
+    """Provincie van een opdracht. Bij "Gemeente X" telt de gemeente, niet de plaats die
+    de broker opgeeft (Freep zet bijv. Gemeente Weert soms in Hansweert, Zeeland)."""
+    m = re.match(r"\s*gemeente\s+(.+)", v["company"] or "", re.I)
+    if m:
+        naam = _norm(m.group(1))
+        for prov, gemeenten in ((cfg.get("brokers") or {}).get("gemeenten") or {}).items():
+            if naam in {_norm(g) for g in gemeenten}:
+                return prov
+    return v["region"]
+
+
 def _broker_keep(v, cfg):
     regions = (cfg.get("brokers") or {}).get("regions") or []
-    return _keep(v, cfg) and (not regions or v["region"] in regions)
+    return _keep(v, cfg) and (not regions or broker_region(v, cfg) in regions)
 
 
 def export_brokers(ocon, cfg, run_date, out_dir):
@@ -167,14 +185,14 @@ def export_brokers(ocon, cfg, run_date, out_dir):
             "id": v["id"], "bron": v["source"].capitalize(), "week": iso_week(run_date), "peildatum": run_date,
             "functie": v["title"], "groep": function_group(v["title"], cfg),
             "opdrachtgever": v["company"], "sector": report.sector(v, cfg),
-            "plaats": v["city"], "provincie": v["region"],
+            "plaats": v["city"], "provincie": broker_region(v, cfg),
             "geplaatst": v["date_posted"], "nieuw": v["date_posted"] >= week_ago,
             "deadline": v["valid_through"], "tarief_max": v["salary_max"], "url": v["url"],
         })
     cur.sort(key=lambda r: (r["provincie"], r["opdrachtgever"], r["functie"]))
     weeks = []
     for rd in weekly_runs(ocon, run_date):
-        c = Counter((function_group(v["title"], cfg), v["region"], v["company"])
+        c = Counter((function_group(v["title"], cfg), broker_region(v, cfg), v["company"])
                     for v in report._active(ocon, rd) if _broker_keep(v, cfg))
         weeks += [{"week": iso_week(rd), "peildatum": rd, "groep": g, "provincie": p, "opdrachtgever": o,
                    "opdrachten": n} for (g, p, o), n in sorted(c.items())]
